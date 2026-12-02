@@ -22,12 +22,10 @@ flowchart LR
     F --> G["Athena"]
 ```
 
-
--- diagram showing how data flows thru services
-**AWS Services & Tools**
--- Lambda, S3, EventBridge, Athena, VS Code w/ python, etc., the API?
-**ETL Process**
--- explain extraction, transformation, and loading
-**Data Analysis**
--- my findings/queries and PowerBI dashboard
+**AWS Services & Tools** \
+-- Lambda, S3, EventBridge, Athena, VS Code w/ python, etc., the API? \
+**ETL Process** \
+-- explain extraction, transformation, and loading \
+**Data Analysis** \
+-- my findings/queries and PowerBI dashboard \
 
