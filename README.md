@@ -13,6 +13,20 @@ The goal of this project is to build an automated, cloud-based data pipeline whi
 
 **AWS Architecture** 
 
+```text
+EventBridge Scheduler + CTA Train Tracker API
+                       |
+                Collector Lambda
+                       |
+                 S3 — raw JSON
+                       |
+               Transformer Lambda
+                       |
+              S3 — curated Parquet
+                       |
+                 Amazon Athena
+```
+
 ```mermaid
 flowchart LR
     A["EventBridge Scheduler"] --> B["Collector Lambda"]
