@@ -12,17 +12,6 @@ The goal of this project is to build an automated, cloud-based data pipeline whi
 
 
 **AWS Architecture** 
-
-```mermaid
-flowchart LR
-    A["EventBridge Scheduler"] --- B["Collector Lambda"]
-    C["CTA API"] --- B
-    B --- D["S3: raw JSON"]
-    D --- E["Transformer Lambda"]
-    E --- F["S3: curated Parquet"]
-    F --- G["Athena"]
-```
-
 ```mermaid
 flowchart LR
     A["EventBridge Scheduler"] --> B["Collector Lambda"]
