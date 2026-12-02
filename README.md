@@ -14,28 +14,13 @@ The goal of this project is to build an automated, cloud-based data pipeline whi
 **AWS Architecture** 
 
 ```mermaid
-flowchart TD
-    Scheduler["Amazon EventBridge Scheduler<br/>Every 15 minutes"]
-    Collector["AWS Lambda<br/>cta-collector"]
-    ParameterStore["SSM Parameter Store<br/>CTA API key"]
-    API["CTA Train Tracker API<br/>Clark/Lake station"]
-    Raw["Amazon S3<br/>raw/ — JSON snapshots"]
-    Transformer["AWS Lambda<br/>cta-transformer"]
-    Curated["Amazon S3<br/>curated/ — Parquet files"]
-    Athena["Amazon Athena<br/>Queries curated data"]
-    Results["Amazon S3<br/>athena/ — Query results"]
-    Dashboard["Power BI Dashboard<br/>Planned"]
-
-    Scheduler -->|Invokes| Collector
-    Collector -->|Retrieves API key| ParameterStore
-    Collector -->|Requests predictions| API
-    API -->|Returns JSON| Collector
-    Collector -->|Saves snapshot| Raw
-    Raw -->|Object-created event| Transformer
-    Transformer -->|Writes transformed data| Curated
-    Athena -->|Reads| Curated
-    Athena -->|Stores query results| Results
-    Athena -.->|Analysis and visualization| Dashboard
+flowchart LR
+    A["EventBridge Scheduler"] --> B["Collector Lambda"]
+    C["CTA API"] --> B
+    B --> D["S3: raw JSON"]
+    D --> E["Transformer Lambda"]
+    E --> F["S3: curated Parquet"]
+    F --> G["Athena"]
 ```
 
 
