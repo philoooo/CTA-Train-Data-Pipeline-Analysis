@@ -40,8 +40,9 @@ flowchart LR
 ### **ETL Process** 
 **1. Extract** \
 
-The very beginning of my extraction process. The EventBridge Scheduler that starts the collector. When enabled, the EventBridge Scheduler invokes `cta-collector` every 15 minutes. 
+To start the extracting data, I will be using the EventBridge Scheduler. This scheduler can be configured to invokes `cta-collector` every 15 minutes. 
 
+![Lambda Overview Diagram](photo2.png)
 
 
 
