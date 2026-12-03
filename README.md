@@ -39,26 +39,43 @@ flowchart LR
 
 ### **ETL Process** 
 **1. Extract** \
-
-To start the extracting data, I will be using the EventBridge Scheduler. This scheduler can be configured to invokes `cta-collector` every 15 minutes. 
+To start the extracting data, I will be using the EventBridge Scheduler. This scheduler is configured to invoke the `cta-collector` every 15 minutes. 
 
 ![Lambda Overview Diagram](photo2.png)
 
+When the `cta-collector` function has been triggered by the scheduler, the Lambda code is ran. 
 
+The first operation is for the collector to retrieve the API key. In the AWS Systems Manager service, I created a Parameter Store called /cta/api-key. This encrypts the API key as a SecureString for security. 
 
-
-
-
-this snapshot dictionary contains the collection metadata identifier, when the response was retrieved, and the station. It also holds CTA response predictions.
+![AWS Systems Manager Parameter Store](photo3.png)
 ``` python
-snapshot = {
-    "collection_id": collection_id,
-    "retrieved_at": retrieved_at,
-    "station_id": STATION_ID,
-    "response": data
-}
+def lambda_handler(event, context):
+    # 1. Retrieve the API key without printing it.
+    parameter = ssm.get_parameter(
+        Name="/cta/api-key",
+        WithDecryption=True
+    )
+
+    api_key = parameter["Parameter"]["Value"].strip()
+
+    if not api_key:
+        raise RuntimeError("CTA API key parameter is empty")
 ```
-Amazon EventBridge Scheduler invokes the `cta-collector` Lambda function every 15 minutes. The collector retrieves the decrypted CTA API key from AWS Systems Manager Parameter Store to request all available arrival prediction data for Clark/Lake station (`mapid=40380`). The python code validates the API response and checks for errors. It also adds a unique collection ID, a UTC retrieval timestamp and the station ID. The responses and collection metadata are saved as a JSON snapshot under the S3 `raw/` prefix. Each snapshot preserves the raw API response for reference and potential reprocessing. 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 **2. Transform** \
 An S3 object-created event triggers the `cta-transformer` Lambda function when a new raw JSON file is uploaded. The transformer reads the snapshot from S3, flattens the `eta` array into one row per arrival prediction, and extracts station, route, destination, run number, prediction timestamps, and status flags. It converts the CTA timestamps from Chicago local time to UTC and the status flags into Boolean values. `minutes_until_arrival` is calculated as the difference between the predicted arrival time and the snapshot retrieval time. Using the PyArrow lambda layer, the function also uses PyArrow schema to write Snappy-compressed Parquet.
