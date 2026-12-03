@@ -1,7 +1,7 @@
 ### Building an AWS Data Pipeline for Chicago CTA Train Data
 ![CTA Clark/Lake Station](photo1.jpg)
 
-**Project Overview** \
+### **Project Overview** 
 This project uses Amazon Web Services (AWS) to build an ETL pipeline to automate the collection and transformation of real-time train arrival predictions from the Chicago Transit Authority (CTA) Train Tracker API.
 
 The pipeline collects arrival predictions from Clark/Lake station, which serves six CTA rail lines: Blue, Brown, Green, Orange, Pink, and Purple.
@@ -11,7 +11,7 @@ Using AWS Lambda and EventBridge Scheduler, the pipeline is designed to periodic
 The goal of this project is to build an automated, cloud-based data pipeline while using the collected data to explore Chicago train arrival patterns and delays across different rail lines.
 
 
-**AWS Architecture** 
+### **AWS Architecture** 
 ```mermaid
 flowchart LR
     A["EventBridge Scheduler"] --> B["Collector Lambda"]
@@ -22,7 +22,7 @@ flowchart LR
     F --> G["Athena"]
 ```
 
-**AWS Services & Tools** 
+### **AWS Services & Tools** 
 | Service/Tool | Role in the Project |
 |---|---|
 | **CTA Train Tracker API** | Supplies real-time estimated arrival times for Clark/Lake station. |
@@ -37,8 +37,32 @@ flowchart LR
 | **VS Code** | Used to develop and edit the Python code. |
 | **Power BI** | Visualize the collected data and analysis findings in a dashboard. |
 
-**ETL Process** \
--- explain extraction, transformation, and loading \
-**Data Analysis** \
+### **ETL Process** 
+**1. Extract** \
+
+The very beginning of my extraction process. The EventBridge Scheduler that starts the collector. When enabled, the EventBridge Scheduler invokes `cta-collector` every 15 minutes. 
+
+
+
+
+
+
+
+this snapshot dictionary contains the collection metadata identifier, when the response was retrieved, and the station. It also holds CTA response predictions.
+``` python
+snapshot = {
+    "collection_id": collection_id,
+    "retrieved_at": retrieved_at,
+    "station_id": STATION_ID,
+    "response": data
+}
+```
+Amazon EventBridge Scheduler invokes the `cta-collector` Lambda function every 15 minutes. The collector retrieves the decrypted CTA API key from AWS Systems Manager Parameter Store to request all available arrival prediction data for Clark/Lake station (`mapid=40380`). The python code validates the API response and checks for errors. It also adds a unique collection ID, a UTC retrieval timestamp and the station ID. The responses and collection metadata are saved as a JSON snapshot under the S3 `raw/` prefix. Each snapshot preserves the raw API response for reference and potential reprocessing. 
+
+**2. Transform** \
+An S3 object-created event triggers the `cta-transformer` Lambda function when a new raw JSON file is uploaded. The transformer reads the snapshot from S3, flattens the `eta` array into one row per arrival prediction, and extracts station, route, destination, run number, prediction timestamps, and status flags. It converts the CTA timestamps from Chicago local time to UTC and the status flags into Boolean values. `minutes_until_arrival` is calculated as the difference between the predicted arrival time and the snapshot retrieval time. Using the PyArrow lambda layer, the function also uses PyArrow schema to write Snappy-compressed Parquet.
+
+**3. Load** 
+### **Data Analysis** 
 -- my findings/queries and PowerBI dashboard 
 
