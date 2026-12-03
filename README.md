@@ -39,28 +39,42 @@ flowchart LR
 
 ### **ETL Process** 
 **1. Extract** \
-To start the extracting data, I will be using the EventBridge Scheduler. This scheduler is configured to invoke the `cta-collector` every 15 minutes. 
+The extraction workflow starts with EventBridge Scheduler, which is configured to invoke the `cta-collector` Lambda function every 15 minutes during the scheduled window.
 
 ![Lambda Overview Diagram](photo2.png)
 
-When the `cta-collector` function has been triggered by the scheduler, the Lambda code is ran. 
-
-The first operation is for the collector to retrieve the API key. In the AWS Systems Manager service, I created a Parameter Store called /cta/api-key. This encrypts the API key as a SecureString for security. 
+The first operation is for the collector to retrieve the API key in the Parameter Store. I stored the CTA API key in AWS Systems Manager as a `SecureString` parameter named /cta/api-key.
 
 ![AWS Systems Manager Parameter Store](photo3.png)
+
+The collector retrieves the parameter with decryption enabled and extracts its value.
 ``` python
-def lambda_handler(event, context):
-    # 1. Retrieve the API key without printing it.
     parameter = ssm.get_parameter(
         Name="/cta/api-key",
         WithDecryption=True
     )
 
     api_key = parameter["Parameter"]["Value"].strip()
-
-    if not api_key:
-        raise RuntimeError("CTA API key parameter is empty")
 ```
+Next, the collector defines the parameters for the API request. It specifies which API key is making the request, which station to retrieve predictions for, and to return the response in JSON format.
+``` python
+ params = {
+        "key": api_key,
+        "mapid": STATION_ID,
+        "outputType": "JSON"
+    }
+```
+The collector then builds the request URL by combining the API endpoint with the parameters.
+``` python
+request_url = f"{API_URL}?{urlencode(params)}"
+```
+The collector sends the request and reads the response. The returned JSON is parsed into a Python object called `data`. 
+``` python
+with urlopen(request_url, timeout=15) as response:
+    data = json.load(response)
+```
+
+
 
 
 
