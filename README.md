@@ -39,6 +39,8 @@ flowchart LR
 
 ### **ETL Process** 
 **1. Extract** \
+The first step of the ETL data processing method is Extract. In this case, raw data from the CTA Train Tracker API will be collected.
+
 The extraction workflow starts with EventBridge Scheduler, which is configured to invoke the `cta-collector` Lambda function every 15 minutes during the scheduled window.
 
 ![Lambda Overview Diagram](photo2.png)
@@ -49,15 +51,16 @@ The first operation is for the collector to retrieve the API key in the Paramete
 
 The collector retrieves the parameter with decryption enabled and extracts its value.
 ``` python
-    parameter = ssm.get_parameter(
-        Name="/cta/api-key",
-        WithDecryption=True
-    )
-
-    api_key = parameter["Parameter"]["Value"].strip()
+# Retrieve the API key without printing it.
+parameter = ssm.get_parameter(
+    Name="/cta/api-key",
+    WithDecryption=True
+)
+api_key = parameter["Parameter"]["Value"].strip()
 ```
 Next, the collector defines the parameters for the API request. It specifies which API key is making the request, which station to retrieve predictions for, and to return the response in JSON format.
 ``` python
+# Build and send the CTA request.
  params = {
         "key": api_key,
         "mapid": STATION_ID,
@@ -73,28 +76,36 @@ The collector sends the request and reads the response. The returned JSON is par
 with urlopen(request_url, timeout=15) as response:
     data = json.load(response)
 ```
+The collector adds metadata to identify each snapshot and record when it was collected.
+- `collection_id` metadata is a UUID-based identifier for the collection. 
+- `retrieved_at` metadata is a UTC timestamp recorded responses is read. 
+- `station_id` metadata is the station requested.
+- `response` is the original parsed CTA data.
+``` python
+# Preserve the response and collection metadata.
+collection_id = uuid4().hex
+retrieved_at = datetime.now(timezone.utc).isoformat(
+    timespec="seconds"
+)
+snapshot = {
+    "collection_id": collection_id,
+    "retrieved_at": retrieved_at,
+    "station_id": STATION_ID,
+    "response": data
+}
+```
+To complete the collection stage, the collector saves the snapshot to the `cta-pipeline-project` S3 bucket under the `raw/` prefix. The `collection_id` is used as the filename. \
+`json.dumps()` converts the snapshot into formatted JSON text.
+``` python
+object_key = f"raw/{collection_id}.json"
 
+# Write JSON directly to S3.
+s3.put_object(
+    Bucket=BUCKET_NAME,
+    Key=object_key,
+    Body=json.dumps(snapshot, indent=2).encode("utf-8"),
+    ContentType="application/json"
+)
+```
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-**2. Transform** \
-An S3 object-created event triggers the `cta-transformer` Lambda function when a new raw JSON file is uploaded. The transformer reads the snapshot from S3, flattens the `eta` array into one row per arrival prediction, and extracts station, route, destination, run number, prediction timestamps, and status flags. It converts the CTA timestamps from Chicago local time to UTC and the status flags into Boolean values. `minutes_until_arrival` is calculated as the difference between the predicted arrival time and the snapshot retrieval time. Using the PyArrow lambda layer, the function also uses PyArrow schema to write Snappy-compressed Parquet.
-
-**3. Load** 
-### **Data Analysis** 
--- my findings/queries and PowerBI dashboard 
 
