@@ -108,4 +108,9 @@ s3.put_object(
 )
 ```
 
+** 2. Transform** \
+The second step of the ETL data processing method is Transform. In this case, the data will be converted into a structured format.
+
+When a new JSON snapshot is uploaded under the S3 raw/ prefix, an object-created event triggers the `cta-transformer` Lambda function. 
+
 
