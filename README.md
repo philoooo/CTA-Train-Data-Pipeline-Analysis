@@ -95,7 +95,7 @@ snapshot = {
 }
 ```
 To complete the collection stage, the collector saves the snapshot to the `cta-pipeline-project` S3 bucket under the `raw/` prefix. The `collection_id` is used as the filename. \
-`json.dumps()` converts the snapshot into formatted JSON text.
+`json.dumps()` converts the snapshot into formatted JSON text. `.encode("utf-8")` encodes...into UTF-8 bytes.
 ``` python
 object_key = f"raw/{collection_id}.json"
 
@@ -109,8 +109,43 @@ s3.put_object(
 ```
 
 ** 2. Transform** \
-The second step of the ETL data processing method is Transform. In this case, the data will be converted into a structured format.
+The second step of the ETL data processing method is Transform. In this case, raw JSON data will be converted into a structured Parquet format.
 
-When a new JSON snapshot is uploaded under the S3 raw/ prefix, an object-created event triggers the `cta-transformer` Lambda function. 
+The transformer workflow starts with a S3 event trigger. When the collector uploads a new snapshot under the S3 `raw/` prefix with a `.json` suffix, an `ObjectCreated` event triggers the `cta-transformer`.
+
+![Lambda Overview Diagram](photo4.png)
+
+The transformer uses the bucket name and the object key provided by the S3 event to read the uploaded snapshot. Then, the downloaded bytes are decoded into text and parsed into a Python object named `snapshot`. This allows the individual fields to be processed.
+``` python
+response = s3.get_object(Bucket=bucket, Key=raw_key)
+
+with response["Body"] as body:
+    snapshot = json.loads(body.read().decode("utf-8"))
+```
+The transformer will then extract the prediction list. The predictions are nested inside the snapshot under `eta`. The function processes each prediction and adds the transformed values to `rows`. This creates a data table with one row per prediction.
+``` python
+ctatt = snapshot["response"]["ctatt"]
+arrivals = ctatt.get("eta") or []
+rows = []
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
