@@ -6,9 +6,9 @@ This project uses Amazon Web Services (AWS) to build an ETL pipeline to automate
 
 The pipeline collects arrival predictions from Clark/Lake station, which serves six CTA rail lines: Blue, Brown, Green, Orange, Pink, and Purple.
 
-Using AWS Lambda and EventBridge Scheduler, the pipeline is designed to periodically retrieve train arrival data and store the raw JSON responses in an Amazon S3 bucket under the raw/ prefix. A second Lambda function will transform the raw data into Parquet format and store the processed files under the curated/ prefix. The curated data will then be available for querying and analysis using Amazon Athena.
+EventBridge Scheduler invokes a collector Lambda function every 15 minutes during the configured collection window. The collector retrieves CTA arrival predictions and stores JSON snapshots under the S3 raw/ prefix. A second Lambda function transforms the snapshots into Parquet files under curated/. Amazon Athena queries the curated dataset using SQL.
 
-The goal of this project is to build an automated, cloud-based data pipeline while using the collected data to explore Chicago train arrival patterns and delays across different rail lines.
+The goal of this project is to build an automated, cloud-based data pipeline and use the collected snapshots to explore predicted wait times, arrival prediction patterns, and CTA-reported delay flags across different rail lines.
 
 
 ### **AWS Architecture** 
@@ -78,7 +78,7 @@ with urlopen(request_url, timeout=15) as response:
 ```
 The collector adds metadata to identify each snapshot and record when it was collected.
 - `collection_id` metadata is a UUID-based identifier for the collection. 
-- `retrieved_at` metadata is a UTC timestamp recorded responses is read. 
+- `retrieved_at` metadata is a UTC timestamp recorded after API responses is read. 
 - `station_id` metadata is the station requested.
 - `response` is the original parsed CTA data.
 ``` python
@@ -95,12 +95,13 @@ snapshot = {
 }
 ```
 To complete the collection stage, the collector saves the snapshot to the `cta-pipeline-project` S3 bucket under the `raw/` prefix. The `collection_id` is used as the filename. \
-`json.dumps()` converts the snapshot into formatted JSON text. `.encode("utf-8")` encodes...into UTF-8 bytes.
+`json.dumps()` converts the snapshot into formatted JSON text. `.encode("utf-8")` convert the JSON text into UTF-8 bytes for upload.
+
 ``` python
 object_key = f"raw/{collection_id}.json"
 
-# Write JSON directly to S3.
-s3.put_object(
+# Write JSON directly to S3. 
+s3.put_object( 
     Bucket=BUCKET_NAME,
     Key=object_key,
     Body=json.dumps(snapshot, indent=2).encode("utf-8"),
@@ -108,7 +109,7 @@ s3.put_object(
 )
 ```
 
-** 2. Transform** \
+**2. Transform** \
 The second step of the ETL data processing method is Transform. In this case, raw JSON data will be converted into a structured Parquet format.
 
 The transformer workflow starts with a S3 event trigger. When the collector uploads a new snapshot under the S3 `raw/` prefix with a `.json` suffix, an `ObjectCreated` event triggers the `cta-transformer`.
@@ -128,6 +129,175 @@ ctatt = snapshot["response"]["ctatt"]
 arrivals = ctatt.get("eta") or []
 rows = []
 ```
+The collector's retrieval timestamp is already in UTC, but the prediction timestamps are in Chicago local timezone. In order to meaningfully analyze the data, the timestamps must be standardized. 
+``` python
+CHICAGO_TIME = ZoneInfo("America/Chicago")
+
+def cta_timestamp_to_utc(value):
+    timestamp = datetime.fromisoformat(value)
+
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=CHICAGO_TIME)
+
+    return timestamp.astimezone(timezone.utc)
+
+prediction_generated_at = cta_timestamp_to_utc(train["prdt"])
+predicted_arrival_at = cta_timestamp_to_utc(train["arrT"])
+```
+
+With the retrieval timestamp and prediction timestamp both in UTC, the predicted wait time can be calculated. The transformer subtracts the collection time from the predicted arrival time, and expresses the result in minutes.
+
+For example, if the snapshot was collected at 11:00 and the predicted arrival was 11:04, the calculated `minutes_until_arrival` would be 4 minutes.
+
+``` python
+minutes_until_arrival = (
+    predicted_arrival_at - retrieved_at
+).total_seconds() / 60
+```
+
+The transformer attaches the collection ID and retrieval time to every row. Fields are also renamed to more clear and descriptive names. One row will be created per prediction. If a snapshot has 40 predictions, the function will add 40 rows. 
+
+``` python
+rows.append({
+    "collection_id": str(snapshot["collection_id"]),
+    "retrieved_at": retrieved_at,
+    "station_id": str(snapshot["station_id"]),
+    "stop_id": str(train["stpId"]),
+    "station_name": train["staNm"],
+    "route": train["rt"],
+    "destination": train["destNm"],
+    "run_number": str(train["rn"]),
+    "prediction_generated_at": prediction_generated_at,
+    "predicted_arrival_at": predicted_arrival_at,
+    "minutes_until_arrival": round(minutes_until_arrival, 2),
+    "is_approaching": train["isApp"] == "1",
+    "is_delayed": train["isDly"] == "1",
+    "is_scheduled": train["isSch"] == "1",
+})
+```
+
+The transformer converts the rows into a PyArrow table using the predefined table `SCHEMA`. The schema will act as a blueprint for the table. It specifies each column's name and the data type it should hold. PyArrow provides table structures for organization before writing data to a storage format.
+``` python
+SCHEMA = pa.schema([
+    ("collection_id", pa.string()),
+    ("retrieved_at", pa.timestamp("ms", tz="UTC")),
+    ("station_id", pa.string()),
+    ("stop_id", pa.string()),
+    ("station_name", pa.string()),
+    ("route", pa.string()),
+    ("destination", pa.string()),
+    ("run_number", pa.string()),
+    ("prediction_generated_at", pa.timestamp("ms", tz="UTC")),
+    ("predicted_arrival_at", pa.timestamp("ms", tz="UTC")),
+    ("minutes_until_arrival", pa.float64()),
+    ("is_approaching", pa.bool_()),
+    ("is_delayed", pa.bool_()),
+    ("is_scheduled", pa.bool_()),
+])
+
+rows = transform_snapshot(snapshot)
+table = pa.Table.from_pylist(rows, schema=SCHEMA)
+```
+
+Finally, PyArrow writes the table as Snappy-compressed Parquet into an in-memory buffer. `pq.write_table` converts the PyArrow table to Parquet using Snappy compression. `parquet_bytes` contains the resulting file contents, ready for the S3 upload in the Load stage.
+``` python
+buffer = pa.BufferOutputStream()
+pq.write_table(table, buffer, compression="snappy")
+parquet_bytes = buffer.getvalue().to_pybytes()
+```
+**3. Load** \
+The third and final step of the ETL processing method is Load. After concerting the prediction data into Parquet, `cta-transformer` uploads the processed file to the S3 `curated/` prefix. The Athena table will reference this location so the data can be queried using SQL.
+
+The transformer creates the output key by replacing the `raw/` prefix with `curated/` and changing `,json` extension to `.parquet`.
+
+``` python
+# Preserve the path beneath raw/, changing only the extension.
+curated_key = "curated/" + raw_key[len("raw/"):-5] + ".parquet"
+```
+For example:
+``` text
+Input:
+raw/414ede0e03e7497fb5d0e146c8e8a5d0.json
+
+Output:
+curated/414ede0e03e7497fb5d0e146c8e8a5d0.parquet
+```
+By keeping the same file name, it makes it easy to match a processed file to its original snapshot. 
+
+#### Upload the Parquet File to S3
+The transformer uploads the Parquet bytes created during the transformation to the same S3 bucket, using the new output key.
+
+``` python
+s3.put_object(
+    Bucket=bucket,
+    Key=curated_key,
+    Body=parquet_bytes,
+    ContentType="application/octet-stream",
+)
+```
+
+The arguments specify:
+
+- `Bucket`: the destination S3 bucket, `cta-pipeline-project`.
+- `Key`: the processed file's name under `curated/`.
+- `Body`: the contents of the Parquet file.
+- `ContentType`: labels the contents as binary data. It does not convert
+  the data; PyArrow already performed that conversion.
+
+The original JSON remains under `raw/`, while the processed Parquet file is stored seperately under `curated/`.
+
+#### Record the Processing Batch
+After uploading the file, the transformer records the input key, output key, and number of rows written.
+
+```
+result = {
+    "raw_key": raw_key,
+    "curated_key": curated_key,
+    "rows_written": len(rows),
+}
+
+print(json.dumps(result))
+results.append(result)
+```
+This summary helps verify that a snapshot was processed successfully. It is logged separately and isn't added to the Parquet dataset.
+
+#### Query the Loaded Data
+
+In the Athena Query settings, I configured the Query results location as:
+``` text
+s3://cta-pipeline-project/athena-results/
+```
+
+This location stores the output of the SQL queries and is separate from the Parquet dataset under `curated/`.
+
+I then ran this code in the Athena query editor to create the `train_arrivals` table in the cta-pipeline` database.
+
+``` sql
+CREATE SCHEMA IF NOT EXISTS cta_pipeline;
+
+CREATE EXTERNAL TABLE IF NOT EXISTS cta_pipeline.train_arrivals (
+    collection_id STRING,
+    retrieved_at TIMESTAMP,
+    station_id STRING,
+    stop_id STRING,
+    station_name STRING,
+    route STRING,
+    destination STRING,
+    run_number STRING,
+    prediction_generated_at TIMESTAMP,
+    predicted_arrival_at TIMESTAMP,
+    minutes_until_arrival DOUBLE,
+    is_approaching BOOLEAN,
+    is_delayed BOOLEAN,
+    is_scheduled BOOLEAN
+)
+STORED AS PARQUET
+LOCATION 's3://cta-pipeline-project/curated/';
+```
+
+The column definitions in the table match the fields produced by the transformer function. `STORED AS PARQUET` specifies the file format, and `LOCATION` points Athena to the processed files under the S3 `curated/` prefix.
+
+The data remains in S3. The table definition provides the structure Athena needs to query those files using SQL.
 
 
 
