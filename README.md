@@ -1,7 +1,7 @@
-### Building an AWS Data Pipeline for Chicago CTA Train Data
+# Building an AWS Data Pipeline for Chicago CTA Train Data
 ![CTA Clark/Lake Station](photo1.jpg)
 
-### **Project Overview** 
+## **Project Overview** 
 This project uses Amazon Web Services (AWS) to build an ETL pipeline to automate the collection and transformation of real-time train arrival predictions from the Chicago Transit Authority (CTA) Train Tracker API.
 
 The pipeline collects arrival predictions from Clark/Lake station, which serves six CTA rail lines: Blue, Brown, Green, Orange, Pink, and Purple.
@@ -11,7 +11,7 @@ EventBridge Scheduler invokes a collector Lambda function every 15 minutes durin
 The goal of this project is to build an automated, cloud-based data pipeline and use the collected snapshots to explore predicted wait times, arrival prediction patterns, and CTA-reported delay flags across different rail lines.
 
 
-### **AWS Architecture** 
+## **AWS Architecture** 
 ```mermaid
 flowchart LR
     A["EventBridge Scheduler"] --> B["Collector Lambda"]
@@ -22,7 +22,7 @@ flowchart LR
     F --> G["Athena"]
 ```
 
-### **AWS Services & Tools** 
+## **AWS Services & Tools** 
 | Service/Tool | Role in the Project |
 |---|---|
 | **CTA Train Tracker API** | Supplies real-time estimated arrival times for Clark/Lake station. |
@@ -37,14 +37,17 @@ flowchart LR
 | **VS Code** | Used to develop and edit the Python code. |
 | **Power BI** | Visualize the collected data and analysis findings in a dashboard. |
 
-### **ETL Process** 
-**1. Extract** \
+## **ETL Process** 
+### 1. Extract: Collect CTA Arrival Predictions
+
 The first step of the ETL data processing method is Extract. In this case, raw data from the CTA Train Tracker API will be collected.
 
+#### 1.1 Schedule Data Collection
 The extraction workflow starts with EventBridge Scheduler, which is configured to invoke the `cta-collector` Lambda function every 15 minutes during the scheduled window.
 
 ![Lambda Overview Diagram](photo2.png)
 
+#### 1.2 Retrieve the API Key Securely 
 The first operation is for the collector to retrieve the API key in the Parameter Store. I stored the CTA API key in AWS Systems Manager as a `SecureString` parameter named /cta/api-key.
 
 ![AWS Systems Manager Parameter Store](photo3.png)
@@ -58,6 +61,8 @@ parameter = ssm.get_parameter(
 )
 api_key = parameter["Parameter"]["Value"].strip()
 ```
+
+#### 1.3 Configure the API Request
 Next, the collector defines the parameters for the API request. It specifies which API key is making the request, which station to retrieve predictions for, and to return the response in JSON format.
 ``` python
 # Build and send the CTA request.
@@ -71,11 +76,14 @@ The collector then builds the request URL by combining the API endpoint with the
 ``` python
 request_url = f"{API_URL}?{urlencode(params)}"
 ```
+#### 1.4 Send the Request and Parse the Response
 The collector sends the request and reads the response. The returned JSON is parsed into a Python object called `data`. 
 ``` python
 with urlopen(request_url, timeout=15) as response:
     data = json.load(response)
 ```
+
+#### 1.5 Add Snapshot Metadata
 The collector adds metadata to identify each snapshot and record when it was collected.
 - `collection_id` metadata is a UUID-based identifier for the collection. 
 - `retrieved_at` metadata is a UTC timestamp recorded after API responses is read. 
@@ -94,6 +102,8 @@ snapshot = {
     "response": data
 }
 ```
+
+#### 1.6 Save the Raw Snapshot to S3
 To complete the collection stage, the collector saves the snapshot to the `cta-pipeline-project` S3 bucket under the `raw/` prefix. The `collection_id` is used as the filename. \
 `json.dumps()` converts the snapshot into formatted JSON text. `.encode("utf-8")` convert the JSON text into UTF-8 bytes for upload.
 
@@ -109,13 +119,15 @@ s3.put_object(
 )
 ```
 
-**2. Transform** \
+### 2. Transform
 The second step of the ETL data processing method is Transform. In this case, raw JSON data will be converted into a structured Parquet format.
 
+#### 2.1 Trigger Data Transformation
 The transformer workflow starts with a S3 event trigger. When the collector uploads a new snapshot under the S3 `raw/` prefix with a `.json` suffix, an `ObjectCreated` event triggers the `cta-transformer`.
 
 ![Lambda Overview Diagram](photo4.png)
 
+#### 2.2 Read the Raw Snapshot
 The transformer uses the bucket name and the object key provided by the S3 event to read the uploaded snapshot. Then, the downloaded bytes are decoded into text and parsed into a Python object named `snapshot`. This allows the individual fields to be processed.
 ``` python
 response = s3.get_object(Bucket=bucket, Key=raw_key)
@@ -123,6 +135,8 @@ response = s3.get_object(Bucket=bucket, Key=raw_key)
 with response["Body"] as body:
     snapshot = json.loads(body.read().decode("utf-8"))
 ```
+
+#### 2.3 Extract and Transform Arrival Records
 The transformer will then extract the prediction list. The predictions are nested inside the snapshot under `eta`. The function processes each prediction and adds the transformed values to `rows`. This creates a data table with one row per prediction.
 ``` python
 ctatt = snapshot["response"]["ctatt"]
@@ -176,6 +190,7 @@ rows.append({
 })
 ```
 
+#### 2.4 Define the Curated Data Schema
 The transformer converts the rows into a PyArrow table using the predefined table `SCHEMA`. The schema will act as a blueprint for the table. It specifies each column's name and the data type it should hold. PyArrow provides table structures for organization before writing data to a storage format.
 ``` python
 SCHEMA = pa.schema([
@@ -199,15 +214,17 @@ rows = transform_snapshot(snapshot)
 table = pa.Table.from_pylist(rows, schema=SCHEMA)
 ```
 
+#### 2.5 Write Snappy-Compressed Parquet Files
 Finally, PyArrow writes the table as Snappy-compressed Parquet into an in-memory buffer. `pq.write_table` converts the PyArrow table to Parquet using Snappy compression. `parquet_bytes` contains the resulting file contents, ready for the S3 upload in the Load stage.
 ``` python
 buffer = pa.BufferOutputStream()
 pq.write_table(table, buffer, compression="snappy")
 parquet_bytes = buffer.getvalue().to_pybytes()
 ```
-**3. Load** \
+### 3. Load: Store Curated Dataset in S3
 The third and final step of the ETL processing method is Load. After concerting the prediction data into Parquet, `cta-transformer` uploads the processed file to the S3 `curated/` prefix. The Athena table will reference this location so the data can be queried using SQL.
 
+#### 3.1 Save Parquet Files to the Curated Prefix
 The transformer creates the output key by replacing the `raw/` prefix with `curated/` and changing `,json` extension to `.parquet`.
 
 ``` python
@@ -224,7 +241,7 @@ curated/414ede0e03e7497fb5d0e146c8e8a5d0.parquet
 ```
 By keeping the same file name, it makes it easy to match a processed file to its original snapshot. 
 
-#### Upload the Parquet File to S3
+#### 3.2 Upload the Parquet File to S3
 The transformer uploads the Parquet bytes created during the transformation to the same S3 bucket, using the new output key.
 
 ``` python
@@ -246,7 +263,7 @@ The arguments specify:
 
 The original JSON remains under `raw/`, while the processed Parquet file is stored seperately under `curated/`.
 
-#### Record the Processing Batch
+#### 3.3 Record the Processing Batch
 After uploading the file, the transformer records the input key, output key, and number of rows written.
 
 ```
@@ -261,7 +278,7 @@ results.append(result)
 ```
 This summary helps verify that a snapshot was processed successfully. It is logged separately and isn't added to the Parquet dataset.
 
-#### Query the Loaded Data
+#### 3.4 Configure Athena Results Location
 
 In the Athena Query settings, I configured the Query results location as:
 ``` text
@@ -270,6 +287,7 @@ s3://cta-pipeline-project/athena-results/
 
 This location stores the output of the SQL queries and is separate from the Parquet dataset under `curated/`.
 
+#### 3.5 Configure the Dataset for Athena
 I then ran this code in the Athena query editor to create the `train_arrivals` table in the cta-pipeline` database.
 
 ``` sql
@@ -298,6 +316,25 @@ LOCATION 's3://cta-pipeline-project/curated/';
 The column definitions in the table match the fields produced by the transformer function. `STORED AS PARQUET` specifies the file format, and `LOCATION` points Athena to the processed files under the S3 `curated/` prefix.
 
 The data remains in S3. The table definition provides the structure Athena needs to query those files using SQL.
+
+
+## Data Analysis with Amazon Athena
+
+### Predicted Wait Times by Rail Line
+
+### Arrival Prediction Patterns
+
+### CTA-Reported Delay Flags
+
+## Dashboard and Visualizations
+Explain how Power BI presents the analysis findings.
+
+## Findings and Limitations
+Summarize your observations and the limitations of the collected data.
+
+## Conclusion
+Recap what you built, what you learned, and possible improvements.
+
 
 
 
