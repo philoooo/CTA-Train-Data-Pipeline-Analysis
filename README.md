@@ -324,12 +324,109 @@ The data remains in S3. The table definition provides the structure Athena needs
 
 
 ## Data Analysis with Amazon Athena
-
+I will be using Amazon Athena to query the transformed Parquet files stored under the S3 `curated/` prefix.
 ### Predicted Wait Times by Rail Line
+Clark/Lake Station is the focus on this analysis because it serves six CTA rail lines: Blue, Brown, Green, Orange, Purple and Pink. With so many lines stopping at the same station, I wanted to explore the simple question. **Which rail line has the longest average predicted wait time at Clark/Lake?**
+``` sql
+SELECT  route, ROUND(AVG(minutes_until_arrival),2) AS avg_wait_time
+FROM cta_pipeline.train_arrivals
+GROUP BY route
+ORDER BY avg_wait_time DESC
+```
+| Route | Average Predicted Wait Time (Minutes) |
+|---|---:|
+| Purple | 20.49 |
+| Brown | 19.96 |
+| Blue | 17.09 |
+| Orange | 13.22 |
+| Green | 12.59 |
+| Pink | 11.66 |
 
-### Arrival Prediction Patterns
+The Purple line had the longest average wait time at 20.49 minutes, followed closely by the Brown Line at 19.96 minutes. The Pink line had the shortest average wait time of 11.66 minutes on average, which is 8.83 minutes less than the Purple Line.
 
-### CTA-Reported Delay Flags
+The Blue Line fell between these groups at 17.09 minutes, while the Orange and Green lines averaged 13.22 and 12.59 minutes. 
+
+These results describe the average time until arrival across all predictions captured in the collected snapshots.
+
+### Average Wait Time (Minutes) By Time of Day
+Next, I wanted to look at wait times over time periods. I want to figure out, **does each rail line's average predicted time until arrival change depending on the time of day?**
+
+- Morning (6am - 11:59am) 
+- Afternoon (12:00pm - 5:59pm) 
+- Evening (6pm - 11:59pm) 
+- Night (12:00am - 5:59am) 
+
+``` sql
+WITH local_times AS (
+    SELECT
+        route,
+        minutes_until_arrival,
+        HOUR(
+            at_timezone(
+                with_timezone(retrieved_at, 'UTC'),
+                'America/Chicago'
+            )
+        ) AS chicago_hour
+    FROM cta_pipeline.train_arrivals
+)
+SELECT
+    route,
+    ROUND(
+        AVG(minutes_until_arrival)
+        FILTER (WHERE chicago_hour >= 6 AND chicago_hour < 12),
+        2
+    ) AS morning,
+    ROUND(
+        AVG(minutes_until_arrival)
+        FILTER (WHERE chicago_hour >= 12 AND chicago_hour < 18),
+        2
+    ) AS afternoon,
+    ROUND(
+        AVG(minutes_until_arrival)
+        FILTER (WHERE chicago_hour >= 18 AND chicago_hour < 24),
+        2
+    ) AS evening,
+    ROUND(
+        AVG(minutes_until_arrival)
+        FILTER (WHERE chicago_hour >= 0 AND chicago_hour < 6),
+        2
+    ) AS night
+FROM local_times
+GROUP BY route
+ORDER BY route;
+```
+
+| Route | Morning | Afternoon | Evening | Night |
+|---|---:|---:|---:|---:|
+| Blue | 16.53 | 16.78 | 17.26 | 18.41 |
+| Brown | 19.53 | 20.46 | 19.85 | 20.00 |
+| Green | 11.87 | 12.36 | 13.03 | 13.91 |
+| Orange | 13.84 | 13.30 | 11.63 | 14.77 |
+| Purple | 20.23 | 20.48 | 19.61 | 26.12 |
+| Pink | 11.62 | 11.55 | 11.66 | 12.00 |
+
+The Purple line has the largest difference. Its nighttime average is 26.12 minutes. The wait time for the Blue and Green lines increase across the time periods. The Blue line goes from 16.53 minutes in the morning to 18.41 at night, while the Green line goes from 11.87 to 13.91. The Brown and Pink lines are relatively consistent: their highest and lowest period averages differ by only 0.93 minutes and 0.45 minutes.
+
+
+### CTA-Reported Delay Flags by Rail Line
+To explore delays at Clark/Lake station, I calculated the percentage of collected arrival predictions that CTA flagged as delayed for each line. Comparing percentages rather that counts helps account for differences in the number of predictions collected per line.
+
+``` sql
+SELECT route, COUNT(*) AS total_predictions, COUNT_IF(is_delayed) AS delays, ROUND(100.0 * COUNT_IF(is_delayed) / COUNT(*),2)  AS delayed_percentage FROM cta_pipeline.train_arrivals
+GROUP BY route
+```
+| Route | Total Predictions | Delayed Predictions | Delayed Percentage |
+|---|---:|---:|---:|
+| P | 350 | 2 | 0.57% |
+| Brn | 1,479 | 3 | 0.20% |
+| Blue | 3,338 | 48 | 1.44% |
+| G | 1,952 | 3 | 0.15% |
+| Org | 1,019 | 7 | 0.69% |
+| Pink | 764 | 1 | 0.13% |
+
+The Blue Line had the highest delayed-prediction percentage at 1.44%, with 48 flagged predictions out of 3,338. The Orange Line followed at 0.69%, and the Purple Line at 0.57%.
+
+The Brown, Green, and Pink lines each had delayed-prediction percentages of 0.20% or less, with the Pink Line recording the lowest at 0.13%. Overall, fewer than 1.5% of captured predictions were flagged as delayed for any individual line.
 
 ## Dashboard and Visualizations
 Explain how Power BI presents the analysis findings.
