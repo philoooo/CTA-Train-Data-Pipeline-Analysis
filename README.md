@@ -417,11 +417,11 @@ GROUP BY route
 ```
 | Route | Total Predictions | Delayed Predictions | Delayed Percentage |
 |---|---:|---:|---:|
-| P | 350 | 2 | 0.57% |
-| Brn | 1,479 | 3 | 0.20% |
+| Purple | 350 | 2 | 0.57% |
+| Brown | 1,479 | 3 | 0.20% |
 | Blue | 3,338 | 48 | 1.44% |
-| G | 1,952 | 3 | 0.15% |
-| Org | 1,019 | 7 | 0.69% |
+| Green | 1,952 | 3 | 0.15% |
+| Orange | 1,019 | 7 | 0.69% |
 | Pink | 764 | 1 | 0.13% |
 
 The Blue Line had the highest delayed-prediction percentage at 1.44%, with 48 flagged predictions out of 3,338. The Orange Line followed at 0.69%, and the Purple Line at 0.57%.
@@ -429,8 +429,14 @@ The Blue Line had the highest delayed-prediction percentage at 1.44%, with 48 fl
 The Brown, Green, and Pink lines each had delayed-prediction percentages of 0.20% or less, with the Pink Line recording the lowest at 0.13%. Overall, fewer than 1.5% of captured predictions were flagged as delayed for any individual line.
 
 ## Dashboard and Visualizations
-Explain how Power BI presents the analysis findings.
 
+### Average Wait Time by Rail Line - Clustered Bar Chart
+By visualizing the first query results, we can see the significance of the difference in wait times between the Purple and Brown lines and the Green and Pink lines at Clark/Lake station.
+![Average Wait Time by Rail Line](AvgWaitTimeGraph.png)
+
+### Average Wait Time by Time of Day
+By visualizing the second query results, we more clearly compare the wait time changes by time of day for each rail line.
+![Average Wait Time by Time of Day]()
 ## Findings and Limitations
 Summarize your observations and the limitations of the collected data.
 
