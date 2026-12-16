@@ -324,9 +324,10 @@ The data remains in S3. The table definition provides the structure Athena needs
 
 
 ## Data Analysis with Amazon Athena
-I will be using Amazon Athena to query the transformed Parquet files stored under the S3 `curated/` prefix.
+Amazon Athena was used to query the transformed Parquet files stored in the curated/ prefix in Amazon S3. The following queries explore average predicted wait times and CTA-reported delay flags across the six rail lines serving Clark/Lake station.
 ### Predicted Wait Times by Rail Line
-Clark/Lake Station is the focus on this analysis because it serves six CTA rail lines: Blue, Brown, Green, Orange, Purple and Pink. With so many lines stopping at the same station, I wanted to explore the simple question. **Which rail line has the longest average predicted wait time at Clark/Lake?**
+Clark/Lake Station is the focus on this analysis because it serves six CTA rail lines: Blue, Brown, Green, Orange, Purple and Pink. Since multiple lines stop at the same station, I wanted to compare their average predicted wait times and find out which line has the longest wait.
+
 ``` sql
 SELECT  route, ROUND(AVG(minutes_until_arrival),2) AS avg_wait_time
 FROM cta_pipeline.train_arrivals
@@ -342,23 +343,22 @@ ORDER BY avg_wait_time DESC
 | Green | 12.59 |
 | Pink | 11.66 |
 
-The Purple line had the longest average wait time at 20.49 minutes, followed closely by the Brown Line at 19.96 minutes. The Pink line had the shortest average wait time of 11.66 minutes on average, which is 8.83 minutes less than the Purple Line.
+The Purple Line had the longest average predicted wait time at 20.49 minutes, followed closely by the Brown Line at 19.96 minutes. The Pink Line had the shortest average at 11.66 minutes, which was 8.83 minutes less than the Purple Line.
 
-The Blue Line fell between these groups at 17.09 minutes, while the Orange and Green lines averaged 13.22 and 12.59 minutes. 
+The Blue Line averaged 17.09 minutes, while the Orange and Green lines averaged 13.22 and 12.59 minutes, respectively.
 
-These results describe the average time until arrival across all predictions captured in the collected snapshots.
+These results represent the average time until arrival across all predictions captured in the collected snapshots.
 
-By visualizing the first query results, we can see the significance of the difference in wait times between the Purple and Brown lines and the Green and Pink lines at Clark/Lake station.
 ![Average Wait Time by Rail Line](AvgWaitTimeGraph.png)
 
 ### Average Wait Time (Minutes) By Time of Day
-Next, I wanted to look at wait times over time periods. I want to figure out, **does each rail line's average predicted time until arrival change depending on the time of day?**
+Next, I wanted to explore how average predicted wait times vary throughout the day. I grouped the arrival predictions into four time periods to compare wait times across each rail line:
 
-- Morning (6am - 11:59am) 
-- Afternoon (12:00pm - 5:59pm) 
-- Evening (6pm - 11:59pm) 
-- Night (12:00am - 5:59am) 
-
+- Morning (6:00 AM–11:59 AM)
+- Afternoon (12:00 PM–5:59 PM)
+- Evening (6:00 PM–11:59 PM)
+- Night (12:00 AM–5:59 AM)
+  
 ``` sql
 WITH local_times AS (
     SELECT
@@ -408,22 +408,16 @@ ORDER BY route;
 | Purple | 20.23 | 20.48 | 19.61 | 26.12 |
 | Pink | 11.62 | 11.55 | 11.66 | 12.00 |
 
-The Purple line has the largest difference. Its nighttime average is 26.12 minutes. The wait time for the Blue and Green lines increase across the time periods. The Blue line goes from 16.53 minutes in the morning to 18.41 at night, while the Green line goes from 11.87 to 13.91. The Brown and Pink lines are relatively consistent: their highest and lowest period averages differ by only 0.93 minutes and 0.45 minutes.
+The Purple Line had the largest difference in average wait times throughout the day, reaching 26.12 minutes during nighttime hours. The Blue and Green lines also showed increasing average wait times as the day progressed. The Blue Line increased from 16.53 minutes in the morning to 18.41 minutes at night, while the Green Line increased from 11.87 to 13.91 minutes.
 
-By visualizing the second query results, we more clearly compare the wait time changes by time of day for each rail line.
+The Brown and Pink lines had relatively consistent average wait times throughout the day, with differences of only 0.93 and 0.45 minutes between their highest and lowest averages.
+
+Overall, five of the six lines had their longest average wait times during nighttime hours. The Brown Line was the exception, with its longest average occurring in the afternoon at 20.46 minutes. The Orange and Purple lines had their shortest averages in the evening, while the Brown, Blue, and Green lines had their shortest averages in the morning. The Pink Line had its shortest average in the afternoon at 11.55 minutes.
+
 ![Average Wait Time by Time of Day](AvgWaitTimebyTOD.png)
 
-For five of the six lines, average wait times are longest during nighttime hours (12:00 AM–5:59 AM). The Brown Line is the exception, with its longest average wait time occurring in the afternoon (12:00 PM–5:59 PM) at 20.46 minutes.
-
-The Orange and Purple lines have their shortest average wait times during the evening (6:00 PM–11:59 PM).
-
-The Brown, Blue, and Green lines all have their shortest average wait times during the morning (6:00 AM–11:59 AM).
-
-The Pink Line has relatively consistent average wait times throughout the day, with its shortest average wait time occurring in the afternoon at 11.55 minutes.
-
-
 ### CTA-Reported Delay Flags by Rail Line
-To explore delays at Clark/Lake station, I calculated the percentage of collected arrival predictions that CTA flagged as delayed for each line. Comparing percentages rather that counts helps account for differences in the number of predictions collected per line.
+To explore reported delays at Clark/Lake station, I calculated the percentage of collected arrival predictions that CTA flagged as delayed for each rail line. Using percentages instead of raw counts makes it easier to compare the lines, since the number of predictions collected varies between routes.
 
 ``` sql
 SELECT route, COUNT(*) AS total_predictions, COUNT_IF(is_delayed) AS delays, ROUND(100.0 * COUNT_IF(is_delayed) / COUNT(*),2)  AS delayed_percentage FROM cta_pipeline.train_arrivals
@@ -438,36 +432,31 @@ GROUP BY route
 | Orange | 1,019 | 7 | 0.69% |
 | Pink | 764 | 1 | 0.13% |
 
-The Blue Line had the highest delayed-prediction percentage at 1.44%, with 48 flagged predictions out of 3,338. The Orange Line followed at 0.69%, and the Purple Line at 0.57%.
+The Blue Line had the highest percentage of delayed predictions at 1.44%, with 48 flagged predictions out of 3,338. The Orange Line followed at 0.69%, while the Purple Line had 0.57%.
 
-The Brown, Green, and Pink lines each had delayed-prediction percentages of 0.20% or less, with the Pink Line recording the lowest at 0.13%. Overall, fewer than 1.5% of captured predictions were flagged as delayed for any individual line.
+The Brown, Green, and Pink lines each had delayed-prediction percentages below 0.21%, with the Pink Line recording the lowest at 0.13%.
 
+Overall, the Blue Line stood out with a noticeably higher percentage of delayed predictions than the other five lines.
 
+![Percentage of Train Delays](PercentTrainDelays.png)
 
-## Findings and Limitations
-Summarize your observations and the limitations of the collected data.
+## Limitations
+The analysis focuses only on arrival predictions collected at Clark/Lake station and does not represent delays across the entire CTA rail system.
+
+The CTA Train Tracker API provides predicted arrival times rather than confirmed actual arrival times. As a result, the analysis reflects reported predictions and delay indicators, not independently verified train delays.
+
+The findings are based on the data collected during the project period. A longer collection period would provide a more representative view of arrival and delay patterns.
+
+Arrival predictions can change over time, so repeating API collections every 15 minutes may capture the same train more than once. This should be considered when interpreting prediction counts and delay percentages.
 
 ## Conclusion
-Recap what you built, what you learned, and possible improvements.
+This project provided hands-on experience building an end-to-end ETL pipeline using AWS to collect, store, and transform real-time train arrival predictions from the CTA Train Tracker API. Using services such as AWS Lambda, EventBridge Scheduler, Amazon S3, and Athena, I built a cloud-based workflow for processing and analyzing public transportation data.
+
+Through the analysis, I found differences in average predicted wait times and delayed-prediction percentages across the six CTA rail lines serving Clark/Lake station. The Purple Line had the longest overall average predicted wait time, while the Blue Line had the highest percentage of delayed predictions.
+
+Some possible improvements include expanding data collection to additional CTA stations, collecting data over a longer period to identify seasonal and long-term trends, and incorporating additional data sources to compare predicted arrival times with actual train arrival times.
+
+Overall, this project strengthened my experience working with AWS services, Python, SQL, ETL processes, and data visualization while demonstrating how cloud-based data pipelines can be used to analyze real-world transportation data.
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+Thank you for reading.
