@@ -2,7 +2,7 @@
 ![CTA Clark/Lake Station](photo1.jpg)
 
 ## **Project Overview** 
-This project uses Amazon Web Services (AWS) to build an ETL pipeline to automate the collection and transformation of real-time train arrival predictions from the Chicago Transit Authority (CTA) Train Tracker API.
+This project uses Amazon Web Services (AWS) to build an ETL pipeline to automate the collection and transformation of arrival predictions for six rail lines serving Clark/Lake from the Chicago Transit Authority (CTA) Train Tracker API.
 
 The pipeline collects arrival predictions from Clark/Lake station, which serves six CTA rail lines: Blue, Brown, Green, Orange, Pink, and Purple.
 
@@ -86,7 +86,7 @@ with urlopen(request_url, timeout=15) as response:
 #### 1.5 Add Snapshot Metadata
 The collector adds metadata to identify each snapshot and record when it was collected.
 - `collection_id` metadata is a UUID-based identifier for the collection. 
-- `retrieved_at` metadata is a UTC timestamp recorded after the API responses is read. 
+- `retrieved_at` metadata is a UTC timestamp recorded after the API response is read. 
 - `station_id` metadata is the station requested.
 - `response` is the original parsed CTA data.
 ``` python
@@ -230,7 +230,7 @@ parquet_bytes = buffer.getvalue().to_pybytes()
 The third and final step of the ETL processing method is Load. After converting the prediction data into Parquet, `cta-transformer` uploads the processed file to the S3 `curated/` prefix. The Athena table will reference this location so the data can be queried using SQL.
 
 #### 3.1 Save Parquet Files to the Curated Prefix
-The transformer creates the output key by replacing the `raw/` prefix with `curated/` and changing `,json` extension to `.parquet`.
+The transformer creates the output key by replacing the `raw/` prefix with `curated/` and changing `.json` extension to `.parquet`.
 
 ``` python
 # Preserve the path beneath raw/, changing only the extension.
@@ -324,7 +324,7 @@ The data remains in S3. The table definition provides the structure Athena needs
 
 
 ## Data Analysis with Amazon Athena
-Amazon Athena was used to query the transformed Parquet files stored in the curated/ prefix in Amazon S3. The following queries explore average predicted wait times and CTA-reported delay flags across the six rail lines serving Clark/Lake station.
+Amazon Athena was used to query the transformed Parquet files stored in the `curated/` prefix in Amazon S3. The following queries explore average predicted wait times and CTA-reported delay flags across the six rail lines serving Clark/Lake station.
 ### Predicted Wait Times by Rail Line
 Clark/Lake Station is the focus on this analysis because it serves six CTA rail lines: Blue, Brown, Green, Orange, Purple and Pink. Since multiple lines stop at the same station, I wanted to compare their average predicted wait times and find out which line has the longest wait.
 
