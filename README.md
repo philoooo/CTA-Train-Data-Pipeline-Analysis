@@ -348,6 +348,9 @@ The Blue Line fell between these groups at 17.09 minutes, while the Orange and G
 
 These results describe the average time until arrival across all predictions captured in the collected snapshots.
 
+By visualizing the first query results, we can see the significance of the difference in wait times between the Purple and Brown lines and the Green and Pink lines at Clark/Lake station.
+![Average Wait Time by Rail Line](AvgWaitTimeGraph.png)
+
 ### Average Wait Time (Minutes) By Time of Day
 Next, I wanted to look at wait times over time periods. I want to figure out, **does each rail line's average predicted time until arrival change depending on the time of day?**
 
@@ -407,6 +410,17 @@ ORDER BY route;
 
 The Purple line has the largest difference. Its nighttime average is 26.12 minutes. The wait time for the Blue and Green lines increase across the time periods. The Blue line goes from 16.53 minutes in the morning to 18.41 at night, while the Green line goes from 11.87 to 13.91. The Brown and Pink lines are relatively consistent: their highest and lowest period averages differ by only 0.93 minutes and 0.45 minutes.
 
+By visualizing the second query results, we more clearly compare the wait time changes by time of day for each rail line.
+![Average Wait Time by Time of Day](AvgWaitTimebyTOD.png)
+
+For five of the six lines, average wait times are longest during nighttime hours (12:00 AM–5:59 AM). The Brown Line is the exception, with its longest average wait time occurring in the afternoon (12:00 PM–5:59 PM) at 20.46 minutes.
+
+The Orange and Purple lines have their shortest average wait times during the evening (6:00 PM–11:59 PM).
+
+The Brown, Blue, and Green lines all have their shortest average wait times during the morning (6:00 AM–11:59 AM).
+
+The Pink Line has relatively consistent average wait times throughout the day, with its shortest average wait time occurring in the afternoon at 11.55 minutes.
+
 
 ### CTA-Reported Delay Flags by Rail Line
 To explore delays at Clark/Lake station, I calculated the percentage of collected arrival predictions that CTA flagged as delayed for each line. Comparing percentages rather that counts helps account for differences in the number of predictions collected per line.
@@ -428,15 +442,8 @@ The Blue Line had the highest delayed-prediction percentage at 1.44%, with 48 fl
 
 The Brown, Green, and Pink lines each had delayed-prediction percentages of 0.20% or less, with the Pink Line recording the lowest at 0.13%. Overall, fewer than 1.5% of captured predictions were flagged as delayed for any individual line.
 
-## Dashboard and Visualizations
 
-### Average Wait Time by Rail Line - Clustered Bar Chart
-By visualizing the first query results, we can see the significance of the difference in wait times between the Purple and Brown lines and the Green and Pink lines at Clark/Lake station.
-![Average Wait Time by Rail Line](AvgWaitTimeGraph.png)
 
-### Average Wait Time by Time of Day
-By visualizing the second query results, we more clearly compare the wait time changes by time of day for each rail line.
-![Average Wait Time by Time of Day]()
 ## Findings and Limitations
 Summarize your observations and the limitations of the collected data.
 
